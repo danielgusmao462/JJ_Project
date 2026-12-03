@@ -1,4 +1,6 @@
 import io
+import base64
+from threading import Event
 import json
 import tempfile
 import unittest
@@ -6,7 +8,7 @@ import httpx
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from pypdf import PdfWriter
+from pypdf import PdfWriter, PdfReader
 
 from extract import ExtractionError, FIELDS, extract_pdf, validate_fields, document_content, validate_config, create_agent
 from agno.models.openrouter import OpenRouter
@@ -16,9 +18,10 @@ from service import ExtractionQueue
 from storage import ConflictError, MAX_PDF_BYTES, Store
 
 
-def pdf_bytes():
+def pdf_bytes(page_count=1):
     writer = PdfWriter()
-    writer.add_blank_page(width=595, height=842)
+    for index in range(page_count):
+        writer.add_blank_page(width=595 + index, height=842)
     data = io.BytesIO()
     writer.write(data)
     return data.getvalue()
@@ -161,7 +164,7 @@ class ExtractionTests(unittest.TestCase):
         for model in ['vendor-a/model-one', 'vendor-b/model-two:free']:
             with self.subTest(model=model):
                 request_open.return_value = httpx.Response(200, json=model_response())
-                result = extract_pdf(b'%PDF-test', 'secret', model)
+                result = extract_pdf(pdf_bytes(), 'secret', model)
                 request = request_open.call_args.args[0]
                 payload = json.loads(request.content)
                 self.assertEqual(str(request.url), 'https://openrouter.ai/api/v1/chat/completions')
@@ -172,7 +175,7 @@ class ExtractionTests(unittest.TestCase):
     @patch('httpx.HTTPTransport.handle_request')
     def test_json_object_mode_does_not_require_schema_parameter(self, request_open):
         request_open.return_value = httpx.Response(200, json=model_response())
-        extract_pdf(b'%PDF-test', 'secret', 'model-a', response_format='json_object')
+        extract_pdf(pdf_bytes(), 'secret', 'model-a', response_format='json_object')
         payload = json.loads(request_open.call_args.args[0].content)
         self.assertEqual(payload['response_format'], {'type': 'json_object'})
         self.assertIn('Esquema JSON obrigatório', payload['messages'][0]['content'])
@@ -211,13 +214,13 @@ class ExtractionTests(unittest.TestCase):
         response['choices'][0]['message']['refusal'] = 'Cannot extract'
         request_open.return_value = httpx.Response(200, json=response)
         with self.assertRaises(ExtractionError):
-            extract_pdf(b'pdf', 'key', 'model')
+            extract_pdf(pdf_bytes(), 'key', 'model')
 
     @patch('httpx.HTTPTransport.handle_request')
     def test_missing_fields_rejected_even_in_json_object_mode(self, request_open):
         request_open.return_value = httpx.Response(200, json=model_response({'credor': 'A'}))
         with self.assertRaises(ExtractionError):
-            extract_pdf(b'pdf', 'key', 'model', response_format='json_object')
+            extract_pdf(pdf_bytes(), 'key', 'model', response_format='json_object')
 
     def test_reject_invalid_dates_and_amounts(self):
         for fields in [{'data_documento': '2025-02-30'}, {'valor': 'NaN'},
@@ -232,7 +235,7 @@ class ExtractionTests(unittest.TestCase):
     @patch('httpx.HTTPTransport.handle_request')
     def test_structured_success_and_secret_not_in_url(self, urlopen):
         urlopen.return_value = httpx.Response(200, json=model_response())
-        result = extract_pdf(b'%PDF-test', 'fake-secret', 'model-a')
+        result = extract_pdf(pdf_bytes(), 'fake-secret', 'model-a')
         self.assertEqual(result['campos']['credor'], 'EMPRESA EXEMPLO')
         self.assertEqual(result['evidencias'][0]['pagina'], 1)
         self.assertTrue(any('Sem evidência' in x for x in result['alertas']))
@@ -245,7 +248,7 @@ class ExtractionTests(unittest.TestCase):
     def test_quota_error_is_actionable_and_secret_free(self, urlopen):
         urlopen.return_value = httpx.Response(429, json={'error': {'message': 'Cota atingida'}})
         with self.assertRaisesRegex(ExtractionError, 'Cota') as caught:
-            extract_pdf(b'%PDF-test', 'fake-secret', 'model-a')
+            extract_pdf(pdf_bytes(), 'fake-secret', 'model-a')
         self.assertNotIn('fake-secret', str(caught.exception))
 
     @patch('httpx.HTTPTransport.handle_request')
@@ -253,20 +256,20 @@ class ExtractionTests(unittest.TestCase):
         for response in [{}, {'choices': []}, {'choices': [{'finish_reason': 'length'}]}]:
             urlopen.return_value = httpx.Response(200, json=response)
             with self.assertRaises(ExtractionError):
-                extract_pdf(b'%PDF-test', 'fake', 'model-a')
+                extract_pdf(pdf_bytes(), 'fake', 'model-a')
 
     @patch('httpx.HTTPTransport.handle_request')
     def test_redirect_is_not_followed(self, transport):
         transport.return_value = httpx.Response(307, headers={'location': 'https://other.example/api'})
         with self.assertRaises(ExtractionError):
-            extract_pdf(b'pdf', 'secret', 'model')
+            extract_pdf(pdf_bytes(), 'secret', 'model')
         self.assertEqual(transport.call_count, 1)
 
     @patch('httpx.HTTPTransport.handle_request')
     def test_network_failure_is_actionable_and_not_retried(self, transport):
         transport.side_effect = httpx.ConnectError('connection failed')
         with self.assertRaisesRegex(ExtractionError, 'conexão'):
-            extract_pdf(b'pdf', 'secret', 'model')
+            extract_pdf(pdf_bytes(), 'secret', 'model')
         self.assertEqual(transport.call_count, 1)
 
     @patch('httpx.HTTPTransport.handle_request')
@@ -274,7 +277,7 @@ class ExtractionTests(unittest.TestCase):
     def test_agent_sends_text_and_retains_usage(self, reader, transport):
         reader.return_value.pages = [Mock(extract_text=lambda: 'Contrato municipal')]
         transport.return_value = httpx.Response(200, json=model_response())
-        result = extract_pdf(b'pdf', 'secret', 'model', input_mode='text')
+        result = extract_pdf(pdf_bytes(), 'secret', 'model', input_mode='text')
         payload = json.loads(transport.call_args.args[0].content)
         self.assertIn('PÁGINA 1', payload['messages'][-1]['content'])
         self.assertNotIn('tools', payload)
@@ -327,7 +330,7 @@ class SchemaTests(unittest.TestCase):
                     response['choices'][0]['message']['content'] = json.dumps(content)
                     transport.return_value = httpx.Response(200, json=response)
                     with self.assertRaises(ExtractionError):
-                        extract_pdf(b'pdf', 'fake', 'vendor/model', response_format=mode)
+                        extract_pdf(pdf_bytes(), 'fake', 'vendor/model', response_format=mode)
 
     @patch('httpx.HTTPTransport.handle_request')
     def test_agent_returns_pydantic_instance(self, transport):
@@ -353,6 +356,93 @@ class SchemaTests(unittest.TestCase):
                 self.assertEqual(saved['status'], 'revisar')
                 self.assertEqual(saved['extraction']['campos']['credor'], 'EMPRESA EXEMPLO')
                 self.assertIsInstance(saved['extraction']['evidencias'][0], dict)
+            finally:
+                queue.close()
+                store.close()
+
+
+class AutomaticExtractionTests(unittest.TestCase):
+    def test_pdf_payload_has_only_first_two_pages_and_no_original_metadata(self):
+        for count in [1, 2, 5]:
+            with self.subTest(count=count):
+                original = pdf_bytes(count)
+                content = document_content(original, 'pdf')
+                payload = base64.b64decode(content[1]['file']['file_data'].split(',', 1)[1])
+                selected = PdfReader(io.BytesIO(payload))
+                self.assertEqual(len(selected.pages), min(count, 2))
+                self.assertEqual([float(page.mediabox.width) for page in selected.pages],
+                                 [595 + i for i in range(min(count, 2))])
+                self.assertEqual(len(PdfReader(io.BytesIO(original)).pages), count)
+
+    @patch('extract.PdfReader')
+    def test_text_does_not_read_third_page_even_if_scanned(self, reader):
+        third = Mock()
+        third.extract_text.side_effect = AssertionError('Terceira página não deve ser lida')
+        reader.return_value.pages = [Mock(extract_text=lambda: 'Capa'),
+                                    Mock(extract_text=lambda: 'Contrato'), third]
+        content = document_content(b'pdf', 'text')
+        self.assertIn('PÁGINA 2', content)
+        self.assertNotIn('PÁGINA 3', content)
+        third.extract_text.assert_not_called()
+
+    @patch('httpx.HTTPTransport.handle_request')
+    def test_extraction_records_scope_and_rejects_unseen_evidence(self, transport):
+        transport.return_value = httpx.Response(200, json=model_response())
+        result = extract_pdf(pdf_bytes(5), 'fake', 'model')
+        self.assertEqual(result['paginas_analisadas'], [1, 2])
+        self.assertTrue(any('Análise limitada' in alert for alert in result['alertas']))
+        for count, page in [(1, 2), (5, 3)]:
+            response = model_response()
+            content = json.loads(response['choices'][0]['message']['content'])
+            content['evidencias'][0]['pagina'] = page
+            response['choices'][0]['message']['content'] = json.dumps(content)
+            transport.return_value = httpx.Response(200, json=response)
+            with self.assertRaises(ExtractionError):
+                extract_pdf(pdf_bytes(count), 'fake', 'model')
+
+    def test_upload_queues_sequentially_preserves_original_and_skips_duplicates(self):
+        started, release = Event(), Event()
+        calls = []
+        def extractor(content, *args, **kwargs):
+            calls.append(content)
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError('Teste excedeu o tempo de espera')
+            return {'campos': valid_fields(), 'evidencias': [], 'alertas': []}
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(directory)
+            queue = ExtractionQueue(store, 'fake', 'model', extractor=extractor)
+            try:
+                original = pdf_bytes(5)
+                first, created, task = queue.import_and_queue('primeiro.pdf', original)
+                self.assertTrue(created)
+                self.assertTrue(started.wait(5))
+                second, _, other_task = queue.import_and_queue('segundo.pdf', pdf_bytes(3))
+                self.assertEqual(store.get(second['id'])['status'], 'na_fila')
+                _, duplicate, duplicate_task = queue.import_and_queue('duplicado.pdf', original)
+                self.assertFalse(duplicate)
+                self.assertIsNone(duplicate_task)
+                self.assertEqual(len(calls), 1)
+                release.set()
+                task.result(timeout=5)
+                other_task.result(timeout=5)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(store.path(first['id']).read_bytes(), original)
+                self.assertEqual(store.get(first['id'])['status'], 'revisar')
+            finally:
+                release.set()
+                queue.close()
+                store.close()
+
+    def test_upload_without_configuration_is_saved_for_later(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(directory)
+            queue = ExtractionQueue(store)
+            try:
+                doc, created, task = queue.import_and_queue('original.pdf', pdf_bytes())
+                self.assertTrue(created)
+                self.assertIsNone(task)
+                self.assertEqual(store.get(doc['id'])['status'], 'importado')
             finally:
                 queue.close()
                 store.close()

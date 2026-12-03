@@ -32,10 +32,10 @@ automaticamente. Não é necessário configurar `LLM_API_URL`; essa variável n�
 mais utilizada. `LLM_MODEL` deve conter o identificador exato exibido pela
 OpenRouter, no formato `provedor/modelo`. A chave continua em `LLM_API_KEY`.
 
-- `pdf`: envia o PDF completo como mensagem `file`, com `file_data` em base64.
+- `pdf`: envia somente as duas primeiras páginas em um novo PDF como mensagem `file`, com `file_data` em base64.
   Exige suporte a esse formato no modelo escolhido via OpenRouter.
-- `text`: extrai o texto localmente, preservando números de página, e envia apenas
-  esse texto. Não realiza OCR. Se alguma página não tiver texto, a extração é
+- `text`: extrai o texto das duas primeiras páginas localmente, preservando os números, e envia apenas
+  esse texto. Não realiza OCR. Se alguma das páginas selecionadas não tiver texto, a extração é
   interrompida para evitar uma análise silenciosamente incompleta. O limite é de
   200 mil caracteres; o conteúdo não é truncado.
 - `json_schema`: solicita resposta estruturada estrita conforme o esquema.
@@ -87,8 +87,9 @@ do acervo usam SQLAlchemy; a cópia consistente do banco usa a API de backup SQL
 ## Fluxo
 
 1. Importe um ou vários PDFs (até **12 MB e 1000 páginas** por arquivo).
-2. Abra **Conferir documento**, no ícone de edição da linha.
-3. Preencha manualmente ou clique em **Extrair com IA**.
+2. PDFs novos entram automaticamente na fila quando a IA está configurada.
+3. A análise usa somente as duas primeiras páginas (ou a única página disponível).
+   Sem configuração, o PDF é salvo para preenchimento manual ou extração posterior.
 4. Acompanhe a situação na tabela. A fila processa um arquivo por vez e continua
    se a aba for fechada. Após concluir, reabra a revisão.
 5. Compare os campos com o PDF e as evidências citadas pela IA.
@@ -96,6 +97,9 @@ do acervo usam SQLAlchemy; a cópia consistente do banco usa a API de backup SQL
    tipo e credor; ausências de CPF/CNPJ e data permanecem visíveis para revisão.
 7. Pesquise por credor, CPF/CNPJ com ou sem pontuação, prefeitura, número, objeto ou
    nome do arquivo. Filtre por situação e período da data principal.
+
+Dados presentes apenas após a página 2 precisam ser preenchidos na revisão.
+A extração registra as páginas analisadas e um aviso de análise limitada.
 
 Duplicados são reconhecidos pelo SHA-256 do conteúdo, mesmo com outro nome.
 Datas de assinatura, pagamento e vigência são distintas. O valor principal possui
@@ -112,8 +116,9 @@ O volume Docker `documents` armazena `documents.sqlite3` e `pdfs/`. O volume
 persiste quando o contêiner é recriado ou após `docker compose down`.
 **`docker compose down -v` apaga esse volume e os documentos.**
 
-Apenas o clique em extrair envia o **PDF completo ou seu texto**, conforme o modo
-de entrada, ao serviço configurado. A importação não envia arquivos à IA. Consulte
+O upload de um PDF novo enfileira automaticamente o envio das **duas primeiras
+páginas ou seu texto** à IA, quando configurada. O original completo permanece
+no acervo. Duplicados não iniciam outra extração; falhas permitem tentativa manual. Consulte
 as condições de privacidade do serviço antes de enviar documentos pessoais.
 
 A chave é lida no servidor via variável de ambiente, não é enviada à interface,
@@ -187,3 +192,11 @@ O `.env` é carregado pelo Compose; na execução direta, use variáveis de ambi
 Referências: [NiceGUI](https://nicegui.io/documentation),
 [Agno](https://docs.agno.com/reference/agents/agent) e
 [SQLAlchemy](https://docs.sqlalchemy.org/en/20/orm/).
+
+## Pasta temporária de desenvolvimento
+
+`tmp/` contém artefatos locais de desenvolvimento, como textos e imagens de PDFs
+usados em inspeções, além de arquivos de hashes para comparação de versões.
+Ela é ignorada pelo Git e pelo build Docker e não é usada pela aplicação em
+execução. O acervo persistente fica em `DATA_DIR` (no Docker, `/app/data`).
+O recorte de duas páginas para extração é produzido em memória, sem usar `tmp/`.

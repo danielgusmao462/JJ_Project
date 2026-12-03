@@ -67,7 +67,7 @@ def index():
         ui.label('Extração por inteligência artificial').classes('text-xl font-semibold')
         ui.label('Integração configurada' if queue.configured else 'Configuração pendente').classes('text-primary font-medium')
         ui.label('Defina LLM_API_KEY e LLM_MODEL da OpenRouter no arquivo .env do projeto. Depois execute docker compose up -d --force-recreate.').classes('text-slate-600')
-        ui.label('A importação é local. Ao solicitar a extração, o PDF ou seu texto é enviado ao serviço configurado, conforme o modo de entrada. Custos e tratamento dos dados dependem desse serviço.').classes('notice-text')
+        ui.label('Ao importar um PDF novo, as duas primeiras páginas ou seu texto são enviados automaticamente para extração quando a IA está configurada. Custos e tratamento dos dados dependem desse serviço.').classes('notice-text')
         ui.button('Fechar', on_click=config_dialog.close).props('flat')
 
     with ui.column().classes('workspace'):
@@ -171,9 +171,14 @@ def index():
             if e.file.size() > MAX_PDF_BYTES:
                 raise ValueError('O limite é de 12 MB por PDF.')
             content = await e.file.read()
-            doc, created = await run.io_bound(store.import_pdf, e.file.name, content)
-            ui.notify(f'{doc["filename"]}: ' + ('importado.' if created else 'já está no acervo.'),
-                      type='positive' if created else 'info')
+            doc, created, future = await run.io_bound(queue.import_and_queue, e.file.name, content)
+            if not created:
+                message, notification = 'já está no acervo; nenhuma nova extração foi iniciada.', 'info'
+            elif future is not None:
+                message, notification = 'importado e enviado para a fila de extração.', 'positive'
+            else:
+                message, notification = 'importado. Configure a IA para extrair pela tela de revisão.', 'warning'
+            ui.notify(f'{doc["filename"]}: {message}', type=notification)
             refresh()
         except ValueError as exc:
             ui.notify(str(exc), type='negative')
@@ -186,7 +191,7 @@ def index():
         ui.upload(multiple=True, auto_upload=True, on_upload=upload,
                   max_file_size=MAX_PDF_BYTES,
                   on_rejected=lambda: ui.notify('Envie somente PDFs de até 12 MB.', type='warning')).props('accept=.pdf').classes('w-full')
-        ui.label('Os arquivos ficam no seu computador. Você decide quando enviá-los para análise na tela de revisão.').classes('notice-text')
+        ui.label('Ao importar, as duas primeiras páginas entram automaticamente na fila de análise por IA. O PDF completo fica preservado no acervo.').classes('notice-text')
         ui.button('Concluir', on_click=upload_dialog.close).props('flat')
 
     def review(document_id):
@@ -210,7 +215,7 @@ def index():
                         ui.spinner(size='30px')
                     elif doc['status'] in {'importado', 'erro'}:
                         ui.label('Extraia as informações com IA ou preencha os campos manualmente.').classes('text-slate-600')
-                        ui.label('Ao extrair, o PDF ou seu texto será enviado ao serviço de IA configurado.').classes('text-xs text-slate-500')
+                        ui.label('A extração envia somente as duas primeiras páginas ou seu texto à IA. Confira também as demais páginas na revisão.').classes('text-xs text-slate-500')
 
                         def extract_document():
                             try:

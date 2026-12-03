@@ -22,6 +22,12 @@ class ExtractionQueue:
         except ExtractionError:
             return False
 
+    def import_and_queue(self, filename, content):
+        """Importa e agenda apenas documentos novos; duplicados não geram chamadas."""
+        document, created = self.store.import_pdf(filename, content)
+        future = self.submit(document['id']) if created and self.configured else None
+        return document, created, future
+
     def submit(self, document_id):
         try:
             validate_config(self.api_key, self.model, self.input_mode, self.response_format)
