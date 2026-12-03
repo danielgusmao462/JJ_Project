@@ -1,0 +1,189 @@
+# Acervo Municipal
+
+Aplicação local em **NiceGUI**, com **SQLite via SQLAlchemy ORM**, PDFs em disco e
+extração contextual por um **agente Agno**, conectado à OpenRouter. Executada com **Docker Compose**.
+
+## Iniciar
+
+Requisitos: Docker Engine ou Docker Desktop com Docker Compose v2.
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
+
+Abra <http://localhost:8080>. Sem chave, você já pode importar, cadastrar os campos
+manualmente, pesquisar, revisar e baixar os PDFs. Não há documentos fictícios
+pré-cadastrados.
+
+## Configurar a extração
+
+O provedor é a OpenRouter. Preencha sua chave e o modelo escolhido no `.env`:
+
+```dotenv
+LLM_API_KEY=sua-chave
+LLM_MODEL=identificador-do-modelo
+LLM_INPUT_MODE=pdf
+LLM_RESPONSE_FORMAT=json_schema
+```
+
+O agente usa o adaptador `OpenRouter` do Agno, que define o endereço da API
+automaticamente. Não é necessário configurar `LLM_API_URL`; essa variável não é
+mais utilizada. `LLM_MODEL` deve conter o identificador exato exibido pela
+OpenRouter, no formato `provedor/modelo`. A chave continua em `LLM_API_KEY`.
+
+- `pdf`: envia o PDF completo como mensagem `file`, com `file_data` em base64.
+  Exige suporte a esse formato no modelo escolhido via OpenRouter.
+- `text`: extrai o texto localmente, preservando números de página, e envia apenas
+  esse texto. Não realiza OCR. Se alguma página não tiver texto, a extração é
+  interrompida para evitar uma análise silenciosamente incompleta. O limite é de
+  200 mil caracteres; o conteúdo não é truncado.
+- `json_schema`: solicita resposta estruturada estrita conforme o esquema.
+- `json_object`: alternativa para serviços que aceitam JSON, mas não JSON Schema.
+  O esquema é incluído nas instruções e a resposta é validada pela aplicação.
+
+Para experimentar outro modelo da OpenRouter, altere essas variáveis e recrie:
+
+```bash
+docker compose up -d --force-recreate
+```
+
+Após atualizar o código, use `docker compose up --build -d`. Configurações antigas
+com nomes específicos de fornecedor não são mais lidas; preencha as variáveis
+`LLM_*`. A chave fica somente no servidor. Não há conversão automática de protocolos.
+O modelo utilizado é registrado nos metadados da extração para comparação técnica,
+mas a interface não exibe nomes de fornecedores ou modelos.
+
+Custos, cotas e tratamento dos dados dependem do serviço e da conta escolhidos.
+A aplicação não controla o faturamento. Falhas de cota ficam disponíveis para
+nova tentativa manual, sem repetição automática ilimitada.
+
+O agente é criado para cada documento, com instruções de extração e
+`output_schema=DocumentExtraction`. Os modelos Pydantic estão em `schemas.py`:
+`DocumentFields`, `Evidence` e `DocumentExtraction`. Tanto no modo `json_schema`
+quanto em `json_object`, o resultado precisa ser validado pelo Pydantic. Campos
+ausentes, tipos incorretos e atributos extras são rejeitados; campos não
+identificados devem ser enviados explicitamente como `null`.
+Não possui ferramentas, histórico compartilhado ou telemetria do Agno. Respostas
+incompletas, recusas e campos inválidos são rejeitados antes de gravar o resultado.
+O transporte não segue redirecionamentos e não repete pedidos automaticamente.
+
+## Persistência com SQLAlchemy
+
+As consultas, inclusões e atualizações usam o modelo `Document` e sessões do
+SQLAlchemy 2. Cada operação possui sua própria transação; revisões concorrentes
+são verificadas atomicamente. O SQLite continua sendo o banco local.
+
+O Alembic aplica migrações na inicialização. Bancos legados compatíveis são
+reconhecidos sem reescrever registros ou PDFs; antes de migrar um acervo existente,
+é criado um backup do banco em `DATA_DIR/backups/`. Estruturas desconhecidas
+interrompem a inicialização para preservar os dados. Esses backups do banco não
+substituem o backup conjunto de banco e PDFs descrito abaixo.
+
+SQL específico permanece apenas na configuração do driver SQLite (`PRAGMA` e
+controle de transações) e nos testes que reproduzem o banco legado. As operações
+do acervo usam SQLAlchemy; a cópia consistente do banco usa a API de backup SQLite.
+
+## Fluxo
+
+1. Importe um ou vários PDFs (até **12 MB e 1000 páginas** por arquivo).
+2. Abra **Conferir documento**, no ícone de edição da linha.
+3. Preencha manualmente ou clique em **Extrair com IA**.
+4. Acompanhe a situação na tabela. A fila processa um arquivo por vez e continua
+   se a aba for fechada. Após concluir, reabra a revisão.
+5. Compare os campos com o PDF e as evidências citadas pela IA.
+6. Marque a confirmação de conferência e salve. Os campos mínimos são prefeitura,
+   tipo e credor; ausências de CPF/CNPJ e data permanecem visíveis para revisão.
+7. Pesquise por credor, CPF/CNPJ com ou sem pontuação, prefeitura, número, objeto ou
+   nome do arquivo. Filtre por situação e período da data principal.
+
+Duplicados são reconhecidos pelo SHA-256 do conteúdo, mesmo com outro nome.
+Datas de assinatura, pagamento e vigência são distintas. O valor principal possui
+uma descrição de sua natureza (mensal, total, pago etc.). Os originais não são
+reescritos. A IA nunca marca um registro como revisado automaticamente.
+
+Para evitar perda de correções, uma nova extração não sobrescreve documentos já
+extraídos ou editados. Falhas de extração podem ser tentadas novamente. Duas abas
+não conseguem sobrescrever silenciosamente versões diferentes do mesmo cadastro.
+
+## Dados e privacidade
+
+O volume Docker `documents` armazena `documents.sqlite3` e `pdfs/`. O volume
+persiste quando o contêiner é recriado ou após `docker compose down`.
+**`docker compose down -v` apaga esse volume e os documentos.**
+
+Apenas o clique em extrair envia o **PDF completo ou seu texto**, conforme o modo
+de entrada, ao serviço configurado. A importação não envia arquivos à IA. Consulte
+as condições de privacidade do serviço antes de enviar documentos pessoais.
+
+A chave é lida no servidor via variável de ambiente, não é enviada à interface,
+não vai para SQLite e não deve ser commitada. `.env`, PDFs, dados locais e
+ambientes virtuais estão ignorados pelo Git e pelo contexto de build Docker.
+
+O Compose publica somente em `127.0.0.1`. Esta versão é para uma máquina local e
+não implementa autenticação: não exponha a porta em rede pública. Execute uma
+única instância apontando para o volume.
+
+### Backup consistente
+
+Pare a aplicação antes de copiar o banco e os PDFs em conjunto:
+
+```bash
+docker compose stop app
+docker compose cp app:/app/data ./backup-acervo
+docker compose start app
+```
+
+Para restaurar, com o contêiner criado e parado, copie o conteúdo do backup para
+`/app/data`, preserve a propriedade do usuário UID 10001 e inicie novamente.
+
+## Desenvolvimento e testes
+
+```bash
+docker compose run --rm --no-deps app python -m unittest discover -s tests -v
+docker compose logs -f app
+```
+
+Os testes usam PDFs sintéticos e respostas simuladas; não acessam APIs de LLM nem
+consomem cota. Cobrem persistência, duplicados, validação, conflitos de edição,
+recuperação da fila, falhas de rede/API e interpretação da resposta estruturada.
+
+Alternativa sem contêiner, para desenvolvimento:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+# Exporte LLM_API_KEY e LLM_MODEL no ambiente se desejar usar a IA.
+python main.py
+```
+
+O `.env` é carregado pelo Compose; na execução direta, use variáveis de ambiente.
+
+## Organização
+
+- `app.py`: telas NiceGUI, consulta, revisão e acesso aos PDFs.
+- `storage.py`: repositório SQLAlchemy, armazenamento de PDFs e regras de edição.
+- `models.py`: modelo ORM `Document` e JSON compatível com os registros legados.
+- `database.py`: engine, sessões, transações e backup do SQLite.
+- `migrations/`: evolução do esquema com Alembic.
+- `extract.py`: agente Agno com OpenRouter e validações de negócio.
+- `schemas.py`: schemas Pydantic dos campos, evidências e resultado do agente.
+- `service.py`: fila sequencial de extração.
+- `assets/style.css`: estilos responsivos.
+- `tests/`: testes sem chamadas externas.
+
+## Limites desta primeira versão
+
+- A extração real depende de uma chave válida e precisa ser avaliada com amostras
+  representativas. JSON válido não garante informação correta.
+- Evidências citadas são sugestões da IA e exigem conferência humana.
+- Não há OCR local, classificação de anexos em registros separados, exclusão de
+  documentos, usuários/permissões ou importação automática de pastas.
+- PDFs acima de 12 MB precisam ser reduzidos ou divididos antes da importação.
+- Datas e valores são validados; CPF/CNPJ é conferido quanto à quantidade de
+  dígitos, sem consulta cadastral externa.
+
+Referências: [NiceGUI](https://nicegui.io/documentation),
+[Agno](https://docs.agno.com/reference/agents/agent) e
+[SQLAlchemy](https://docs.sqlalchemy.org/en/20/orm/).
