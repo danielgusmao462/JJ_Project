@@ -135,6 +135,14 @@ de identificação não confirmada automaticamente. Isso não equivale a OCR loc
 nem garante classificação correta de todos os formatos; novos modelos devem ser
 avaliados com amostras e testes de regressão antes de uso em grande escala.
 
+Datas por extenso em português (como `30 de maio de 2025` ou
+`trinta de maio de dois mil e vinte e cinco`) são convertidas para `2025-05-30`.
+Campos explícitos de assinatura, pagamento e vigência na capa podem recuperar
+datas omitidas pela IA, preservando o trecho original como evidência. Em capas
+de aditivo, a assinatura pode preencher a data principal mesmo quando o cadastro
+é identificado como Processo Administrativo. Datas incompletas, impossíveis ou
+conflitantes não são adivinhadas; prazos em meses não são convertidos em datas.
+
 Duplicados são reconhecidos pelo SHA-256 do conteúdo, mesmo com outro nome.
 Datas de assinatura, pagamento e vigência são distintas. O valor principal possui
 uma descrição de sua natureza (mensal, total, pago etc.). Os originais não são
