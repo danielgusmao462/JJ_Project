@@ -209,5 +209,7 @@ O recorte de duas páginas para extração é produzido em memória, sem usar `t
 
 O workflow do GitHub Actions testa a imagem Docker em pushes e pull requests
 para `master`. Após sucesso em um push na `master`, publica a mesma imagem em um
-runner Linux x64 no computador local. A ativação exige instalar o runner e definir
+runner Linux x64 no computador local. O build usa cache e a imagem é publicada
+no GHCR; o deploy baixa apenas as camadas ausentes pelo digest da imagem testada.
+A ativação exige instalar o runner e definir
 as variáveis de deploy; veja o [guia completo de CI/CD](docs/CI-CD.md).

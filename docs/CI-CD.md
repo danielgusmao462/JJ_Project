@@ -12,12 +12,37 @@ Não há push ou deploy causado apenas por salvar esses arquivos localmente.
 2. O GitHub constrói o Dockerfile (Python 3.12 e dependências fixadas).
 3. Executa `unittest discover` dentro da imagem, incluindo testes de banco,
    extração simulada e HTTP da interface. Não usa chave real nem consome IA.
-4. Se passar, exporta a imagem como artefato identificado pelo SHA do commit,
-   retido por três dias. Não é necessário configurar Docker Hub ou GHCR.
-5. O runner local baixa a imagem dessa execução e a carrega no Docker.
-6. O script de deploy usa o `.env` local e o nome do projeto Compose configurado.
-   Atualiza o serviço `app`, sem reconstruir a imagem, e espera até 180 segundos
+4. Se passar, publica a mesma imagem no GHCR, registro de containers do GitHub,
+   com a tag `sha-<commit>`. A imagem não é reconstruída depois dos testes.
+5. O runner local autentica no GHCR com o token temporário da execução e baixa
+   a imagem pelo digest (`@sha256:...`), que identifica seu conteúdo exato.
+6. O script valida o `.env` e o nome do projeto Compose antes do download. O pull
+   reaproveita camadas existentes; somente camadas ausentes são transferidas.
+7. Atualiza o serviço `app`, sem reconstruir a imagem, e espera até 180 segundos
    pela saúde do container. O Dockerfile verifica `/health`.
+
+O build usa Docker Buildx e cache do GitHub Actions (`type=gha`). Dependências
+não alteradas podem ser reaproveitadas entre execuções. O primeiro build/pull
+continua maior; uma alteração no Python base ou nas dependências também pode
+exigir camadas grandes. Não há garantia de um tempo fixo de publicação.
+
+Não usamos mais arquivos de imagem em Actions Artifacts, `docker save` ou
+`docker load`. Os jobs de CI e deploy têm limite de 25 minutos cada. O cache
+pode ser descartado pelo GitHub; nesse caso ocorre um build completo.
+
+O nome do pacote é derivado do repositório em minúsculas, por exemplo
+`ghcr.io/danielgusmao462/jj_project`. A autenticação usa `GITHUB_TOKEN`, sem PAT
+ou senha adicional: CI tem `packages: write` e deploy `packages: read`.
+A action de login encerra a sessão ao finalizar o job. O pacote pode permanecer
+privado. Caso já exista e haja erro de acesso, conceda ao repositório acesso ao
+pacote em **Package settings → Manage Actions access**. Políticas da organização
+podem restringir publicação de pacotes.
+
+As versões antigas permanecem no registro e podem permanecer no Docker local.
+Não executamos `docker image prune` global: o computador pode hospedar outros
+projetos. Camadas compartilhadas não são duplicadas a cada imagem; acompanhe o
+espaço com `docker system df`. O cache de build e o GHCR também consomem recursos
+na conta GitHub conforme os limites do plano.
 
 Falhas no build ou nos testes impedem o deploy. Falha de saúde marca a execução
 como falha; não há rollback automático. A versão antiga pode já ter sido
@@ -40,8 +65,7 @@ padrão `self-hosted`, `Linux` e `X64`.
 Para execução contínua, instale e inicie o serviço conforme as instruções do
 runner (`svc.sh` em Linux com systemd). Confirme no GitHub que ele está **Idle**.
 O computador deve estar ligado, conectado à internet, com Docker e runner ativos.
-Se estiver desligado, o deploy fica aguardando um runner e pode expirar. Se o
-artefato já expirou, execute novamente o workflow para gerar outro.
+Se estiver desligado, o deploy fica aguardando um runner e pode expirar. Se a execução expirar, execute novamente o workflow.
 
 O runner faz conexão de saída com o GitHub; não é necessário abrir uma porta de
 entrada na internet. A aplicação continua acessível apenas no próprio computador
@@ -114,3 +138,6 @@ preparação acima.
 - [Runners próprios](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/use-in-a-workflow)
 - [Segurança de runners](https://docs.github.com/en/actions/reference/security/secure-use)
 - [Docker Compose up e espera pela saúde](https://docs.docker.com/reference/cli/docker/compose/up/)
+
+- [Cache Docker no GitHub Actions](https://docs.docker.com/build/ci/github-actions/cache/)
+- [Autenticação e pacotes GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)

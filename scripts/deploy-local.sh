@@ -20,6 +20,8 @@ compose=(docker compose --project-name "$DEPLOY_PROJECT_NAME"
 
 # Falhar antes de modificar containers se a configuração/imagem for inválida.
 "${compose[@]}" config --quiet
+# O pull reutiliza camadas existentes e termina antes de modificar o serviço.
+docker pull "$DEPLOY_IMAGE"
 docker image inspect "$DEPLOY_IMAGE" > /dev/null
 # Não executar down -v: o volume de documentos deve permanecer intacto.
 "${compose[@]}" up --detach --no-build --pull never --wait --wait-timeout 180 app
