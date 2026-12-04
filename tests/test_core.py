@@ -126,15 +126,32 @@ class StoreTests(unittest.TestCase):
         self.assertIn('interrompido', recovered['error'])
 
     def test_queue_success_and_evidence_persistence(self):
-        extraction = {'campos': valid_fields(), 'evidencias': [], 'alertas': []}
+        extraction = {'campos': valid_fields(), 'evidencias': [], 'alertas': [],
+                      'paginas_analisadas': [1]}
         queue = ExtractionQueue(self.store, 'fake', 'model-a', extractor=lambda *args, **kwargs: extraction)
         try:
-            queue.submit(self.doc['id']).result(timeout=5)
+            with self.assertLogs('jj.extraction', level='INFO') as captured:
+                queue.submit(self.doc['id']).result(timeout=5)
         finally:
             queue.close()
         doc = self.store.get(self.doc['id'])
         self.assertEqual(doc['status'], 'revisar')
         self.assertEqual(doc['extraction'], extraction)
+        message = captured.output[0]
+        self.assertIn('Extração concluída com sucesso', message)
+        self.assertIn(self.doc['id'], message)
+        self.assertIn('paginas=1', message)
+        self.assertNotIn('EMPRESA EXEMPLO', message)
+
+    def test_failed_persistence_does_not_log_success(self):
+        queue = ExtractionQueue(self.store, 'fake', 'model-a', extractor=lambda *a, **kw: {})
+        try:
+            with patch.object(self.store, 'complete', side_effect=RuntimeError('falha')):
+                with self.assertNoLogs('jj.extraction', level='INFO'):
+                    queue.submit(self.doc['id']).result(timeout=5)
+            self.assertEqual(self.store.get(self.doc['id'])['status'], 'erro')
+        finally:
+            queue.close()
 
     def test_missing_key_does_not_queue(self):
         queue = ExtractionQueue(self.store)
