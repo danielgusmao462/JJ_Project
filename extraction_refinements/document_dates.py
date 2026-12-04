@@ -112,3 +112,34 @@ def recover_cover_dates(fields, evidence, alerts, text, identification):
             evidence[:] = [item for item in evidence if item['campo'] not in {'data_documento', 'tipo_data'}]
             evidence.extend({'campo': key, 'pagina': 1, 'trecho': quote}
                             for key in ('data_documento', 'tipo_data'))
+
+
+def recover_dateline(fields, evidence, alerts, pages):
+    """Usa local/data como alternativa, registrando a página e a origem."""
+    if fields.get('data_documento'):
+        return
+    candidates = []
+    for page, text in enumerate(pages, 1):
+        for line in text.splitlines():
+            match = re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s.'’/–—-]+,\s*(.+?)\.?\s*", line.strip())
+            if not match:
+                continue
+            try:
+                value = normalize_date(match[1])
+            except ValueError:
+                continue
+            is_dfd = 'documento de formalizacao de demanda' in plain(text)
+            kind = 'Emissão do DFD (documento de apoio)' if is_dfd else f'Data indicada no documento da página {page}'
+            candidates.append((value, page, line.strip(), kind))
+    if not candidates:
+        return
+    # A capa tem prioridade; não escolher arbitrariamente entre datas distintas.
+    candidates = [c for c in candidates if c[1] == min(item[1] for item in candidates)]
+    if len({c[0] for c in candidates}) != 1:
+        alerts.append('Há datas distintas de local/data; confira a data principal.')
+        return
+    value, page, quote, kind = candidates[0]
+    fields.update(data_documento=value, tipo_data=kind)
+    evidence[:] = [e for e in evidence if e['campo'] not in {'data_documento', 'tipo_data'}]
+    evidence.extend({'campo': key, 'pagina': page, 'trecho': quote} for key in ('data_documento', 'tipo_data'))
+    alerts.append(f'Data principal obtida de local/data na página {page}: {kind}.')

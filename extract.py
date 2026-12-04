@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from pypdf import PdfReader, PdfWriter
 from pydantic import ValidationError
 from extraction_refinements.identification import reconcile_identity
-from extraction_refinements.document_dates import DATE_FIELDS, normalize_date, recover_cover_dates
+from extraction_refinements.document_dates import DATE_FIELDS, normalize_date, recover_cover_dates, recover_dateline
 
 MAX_EXTRACTION_PAGES = 2
 PROMPT = '''Você indexa documentos municipais brasileiros para revisão humana.
@@ -61,15 +61,20 @@ original por extenso na evidência. Não deduza dia ou ano ausente nem calcule
 datas de término a partir de prazos. A classificação como Processo Administrativo
 não impede extrair a assinatura do instrumento apresentado na capa: em capas de
 aditivo, use essa assinatura como data principal, com tipo_data "Assinatura",
-quando explícita. Isso não autoriza usar a data de ofícios, DFDs ou outros anexos.
+quando explícita. Se não houver data principal explícita na capa, aproveite uma
+data de emissão em local/data nas páginas recebidas, inclusive em DFDs ou ofícios.
+Identifique sua origem em tipo_data (ex.: "Emissão do DFD (documento de apoio)")
+e cite a página e o trecho. Nunca trate essa data como assinatura do contrato,
+pagamento ou vigência. Não deixe a data vazia só porque pertence a um documento
+de apoio. Em caso de datas conflitantes na mesma prioridade, peça revisão.
 Separe número do contrato de número do processo, aditivo ou credenciamento.
 Preserve zeros à esquerda e ano de todos os números. A regra de dispensa inclui
 Dispensa Eletrônica e Dispensa de Licitação, respeitando antes o contexto de
 aditivo e pagamento da hierarquia acima.
 Uma menção incidental à dispensa na fundamentação de um contrato isolado não
 transforma o contrato em processo de dispensa. Identifique pela capa e contexto.
-Tipo e numero devem pertencer ao mesmo documento. Não atribua ao principal datas
-de documentos de apoio, como o Documento de Formalização de Demanda (DFD).
+Tipo e numero devem pertencer ao mesmo documento. A data de apoio usada como
+alternativa não muda essa identificação; sua origem deve ficar em tipo_data.
 Não confunda valor mensal, total, saldo de empenho e valor pago. Use ponto decimal.
 Para cada campo preenchido, cite página física do PDF (começando em 1) e trecho
 literal que permita conferir. Nunca invente dados; use null quando ausente ou
@@ -219,10 +224,13 @@ def create_agent(api_key, model, response_format, http_client=None):
 def extract_pdf(pdf_bytes, api_key, model='', *, input_mode='pdf', response_format='json_schema'):
     validate_config(api_key, model, input_mode, response_format)
     content, page_count = prepare_document(pdf_bytes, input_mode)
-    try:
-        cover_text = PdfReader(io.BytesIO(pdf_bytes)).pages[0].extract_text(extraction_mode='layout') or ''
-    except Exception:
-        cover_text = ''  # PDFs digitalizados continuam sendo interpretados visualmente.
+    pages_text = []
+    for page in PdfReader(io.BytesIO(pdf_bytes)).pages[:page_count]:
+        try:
+            pages_text.append(page.extract_text(extraction_mode='layout') or '')
+        except Exception:
+            pages_text.append('')  # Mantém a numeração física para as evidências.
+    cover_text = pages_text[0]
 
     try:
         with httpx.Client(timeout=180, follow_redirects=False) as transport:
@@ -253,6 +261,7 @@ def extract_pdf(pdf_bytes, api_key, model='', *, input_mode='pdf', response_form
             raise ValueError('Evidência fora das páginas enviadas.')
         identification = reconcile_identity(fields, evidence, alerts, cover_text)
         recover_cover_dates(fields, evidence, alerts, cover_text, identification)
+        recover_dateline(fields, evidence, alerts, pages_text)
         if not identification['principal'] and not identification['ambiguo']:
             alerts.append('Identificação sem confirmação automática pela capa; confira tipo e número na revisão.')
         alerts.append(f'Análise limitada às primeiras {page_count} página(s). Confira o PDF completo na revisão.')

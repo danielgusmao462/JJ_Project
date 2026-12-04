@@ -142,6 +142,10 @@ datas omitidas pela IA, preservando o trecho original como evidência. Em capas
 de aditivo, a assinatura pode preencher a data principal mesmo quando o cadastro
 é identificado como Processo Administrativo. Datas incompletas, impossíveis ou
 conflitantes não são adivinhadas; prazos em meses não são convertidos em datas.
+Quando a data principal estiver ausente, a extração também considera linhas de
+local/data nas duas páginas analisadas. Uma data de DFD pode preencher o cadastro
+com a natureza **Emissão do DFD (documento de apoio)** e evidência da página
+correta, sem alterar o tipo/número principal nem preencher assinatura do contrato.
 
 Duplicados são reconhecidos pelo SHA-256 do conteúdo, mesmo com outro nome.
 Datas de assinatura, pagamento e vigência são distintas. O valor principal possui
