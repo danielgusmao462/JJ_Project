@@ -4,7 +4,7 @@ from unittest.mock import patch
 import httpx
 
 from extract import extract_pdf
-from identification import identify_cover, reconcile_identity
+from extraction_refinements.identification import identify_cover, reconcile_identity
 from test_core import model_response, pdf_bytes, valid_fields
 
 

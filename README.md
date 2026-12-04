@@ -126,7 +126,7 @@ Contrato, licitação de origem e ordinal do aditivo não devem ser misturados c
 o número principal. Uma capa de aditivo com processo administrativo identificado
 é cadastrada como **Processo Administrativo**, com o número desse processo.
 
-Além das instruções à IA, `identification.py` confere títulos explícitos na camada
+Além das instruções à IA, `extraction_refinements/identification.py` confere títulos explícitos na camada
 de texto da primeira página e registra candidatos, regra e evidências nos metadados.
 A revisão apresenta as identificações encontradas. Conflitos entre números de
 mesma prioridade deixam tipo/número vazios e geram alerta. Capas sem texto legível
@@ -215,6 +215,8 @@ O `.env` é carregado pelo Compose; na execução direta, use variáveis de ambi
 - `database.py`: engine, sessões, transações e backup do SQLite.
 - `migrations/`: evolução do esquema com Alembic.
 - `extract.py`: agente Agno com OpenRouter e validações de negócio.
+- `extraction_refinements/`: refinamentos da extração, separados por responsabilidade:
+  `identification.py` identifica o processo principal e `document_dates.py` trata datas.
 - `schemas.py`: schemas Pydantic dos campos, evidências e resultado do agente.
 - `service.py`: fila sequencial de extração.
 - `assets/style.css`: estilos responsivos.

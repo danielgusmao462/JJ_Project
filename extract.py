@@ -14,8 +14,8 @@ from schemas import DocumentExtraction, FIELDS
 from decimal import Decimal, InvalidOperation
 from pypdf import PdfReader, PdfWriter
 from pydantic import ValidationError
-from identification import reconcile_identity
-from document_dates import DATE_FIELDS, normalize_date, recover_cover_dates
+from extraction_refinements.identification import reconcile_identity
+from extraction_refinements.document_dates import DATE_FIELDS, normalize_date, recover_cover_dates
 
 MAX_EXTRACTION_PAGES = 2
 PROMPT = '''Você indexa documentos municipais brasileiros para revisão humana.

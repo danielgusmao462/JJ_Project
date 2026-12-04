@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import httpx
 
-from document_dates import DATE_FIELDS, normalize_date, recover_cover_dates
+from extraction_refinements.document_dates import DATE_FIELDS, normalize_date, recover_cover_dates
 from extract import extract_pdf, validate_fields
 from test_core import model_response, pdf_bytes, valid_fields
 
