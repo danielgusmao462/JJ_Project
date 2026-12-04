@@ -1,0 +1,4 @@
+# Complemento usado pelo CD: utiliza a mesma imagem aprovada pelo CI.
+services:
+  app:
+    image: ${DEPLOY_IMAGE:?Informe a imagem aprovada pelo CI}

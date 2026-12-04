@@ -204,3 +204,10 @@ usados em inspeções, além de arquivos de hashes para comparação de versões
 Ela é ignorada pelo Git e pelo build Docker e não é usada pela aplicação em
 execução. O acervo persistente fica em `DATA_DIR` (no Docker, `/app/data`).
 O recorte de duas páginas para extração é produzido em memória, sem usar `tmp/`.
+
+## CI/CD automático
+
+O workflow do GitHub Actions testa a imagem Docker em pushes e pull requests
+para `master`. Após sucesso em um push na `master`, publica a mesma imagem em um
+runner Linux x64 no computador local. A ativação exige instalar o runner e definir
+as variáveis de deploy; veja o [guia completo de CI/CD](docs/CI-CD.md).

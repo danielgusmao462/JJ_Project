@@ -1,0 +1,76 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ci:
+    name: Testes e imagem Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Construir imagem
+        run: docker build --tag "jj-project:${GITHUB_SHA}" .
+      - name: Executar testes na imagem de produção
+        run: >-
+          docker run --rm --env LLM_API_KEY= --env LLM_MODEL=
+          "jj-project:${GITHUB_SHA}"
+          python -m unittest discover -s tests -v
+      - name: Exportar imagem aprovada
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        run: docker save "jj-project:${GITHUB_SHA}" | gzip > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        with:
+          name: image-${{ github.sha }}
+          path: image.tar.gz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  deploy:
+    name: Publicar no computador
+    needs: ci
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, Linux, X64, jj-project-deploy]
+    timeout-minutes: 10
+    concurrency:
+      group: jj-project-local-deploy
+      cancel-in-progress: false
+    env:
+      DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
+      DEPLOY_PROJECT_NAME: ${{ vars.DEPLOY_PROJECT_NAME }}
+      DEPLOY_IMAGE: jj-project:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-${{ github.sha }}
+          path: ${{ runner.temp }}/jj-image-${{ github.run_id }}
+      - name: Carregar imagem testada
+        env:
+          IMAGE_ARCHIVE: ${{ runner.temp }}/jj-image-${{ github.run_id }}/image.tar.gz
+        run: docker load --input "$IMAGE_ARCHIVE"
+      - name: Atualizar aplicação e aguardar saúde
+        run: bash scripts/deploy-local.sh
+      - name: Remover arquivo temporário da imagem
+        if: always()
+        env:
+          IMAGE_ARCHIVE: ${{ runner.temp }}/jj-image-${{ github.run_id }}/image.tar.gz
+        run: rm -f -- "$IMAGE_ARCHIVE"
