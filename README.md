@@ -111,6 +111,14 @@ do acervo usam SQLAlchemy; a cópia consistente do banco usa a API de backup SQL
 Dados presentes apenas após a página 2 precisam ser preenchidos na revisão.
 A extração registra as páginas analisadas e um aviso de análise limitada.
 
+Nos processos de pagamento, o campo explícito de credor da capa tem prioridade,
+inclusive quando identifica a própria prefeitura (como em folhas de pagamento).
+Em capas de processos de dispensa, tipo e número principais correspondem à
+dispensa, mesmo quando também constam contrato e processo administrativo.
+Essas regras valem para novas extrações; cadastros anteriores não são alterados
+automaticamente. Corrija-os na revisão ou exclua e importe novamente o PDF para
+solicitar uma nova análise.
+
 Duplicados são reconhecidos pelo SHA-256 do conteúdo, mesmo com outro nome.
 Datas de assinatura, pagamento e vigência são distintas. O valor principal possui
 uma descrição de sua natureza (mensal, total, pago etc.). Os originais não são
