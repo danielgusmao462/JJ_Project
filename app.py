@@ -295,6 +295,11 @@ def index():
                             ui.label('Evidências da extração original; alterações manuais não modificam estes trechos.').classes('text-xs text-slate-500')
                             for alert in extraction['alertas']:
                                 ui.label(alert).classes('notice-text')
+                            candidates = extraction.get('identificacao', {}).get('candidatos', [])
+                            if candidates:
+                                ui.label('Identificações encontradas na capa').classes('text-sm font-medium')
+                                for candidate in candidates:
+                                    ui.label(candidate['trecho']).classes('text-xs text-slate-600 break-all')
                             for item in extraction['evidencias']:
                                 with ui.column().classes('evidence-item gap-1'):
                                     ui.link(f'{FIELDS[item["campo"]]} · página {item["pagina"]}',

@@ -119,6 +119,22 @@ Essas regras valem para novas extrações; cadastros anteriores não são altera
 automaticamente. Corrija-os na revisão ou exclua e importe novamente o PDF para
 solicitar uma nova análise.
 
+A identidade do cadastro segue o contexto da capa: processo de pagamento;
+processo administrativo de um aditivo; dispensa; ou processo administrativo de
+outros conjuntos. Documentos avulsos conservam sua própria identificação.
+Contrato, licitação de origem e ordinal do aditivo não devem ser misturados com
+o número principal. Uma capa de aditivo com processo administrativo identificado
+é cadastrada como **Processo Administrativo**, com o número desse processo.
+
+Além das instruções à IA, `identification.py` confere títulos explícitos na camada
+de texto da primeira página e registra candidatos, regra e evidências nos metadados.
+A revisão apresenta as identificações encontradas. Conflitos entre números de
+mesma prioridade deixam tipo/número vazios e geram alerta. Capas sem texto legível
+ou fora dos padrões reconhecidos dependem da análise visual da IA e recebem aviso
+de identificação não confirmada automaticamente. Isso não equivale a OCR local
+nem garante classificação correta de todos os formatos; novos modelos devem ser
+avaliados com amostras e testes de regressão antes de uso em grande escala.
+
 Duplicados são reconhecidos pelo SHA-256 do conteúdo, mesmo com outro nome.
 Datas de assinatura, pagamento e vigência são distintas. O valor principal possui
 uma descrição de sua natureza (mensal, total, pago etc.). Os originais não são
