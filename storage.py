@@ -1,6 +1,7 @@
 """Repositório ORM: PDFs em disco, metadados e revisão humana."""
 import hashlib
 import io
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
@@ -141,6 +142,37 @@ class Store:
             if not result.rowcount:
                 raise ConflictError('Documento alterado ou em processamento. Reabra a revisão.')
         return self.get(document_id)
+
+    def delete_many(self, revisions):
+        """Exclui o lote inteiro, conferindo as versões exibidas na confirmação."""
+        if not revisions:
+            raise ValueError('Selecione ao menos um documento.')
+        moved = []
+        try:
+            with self.db.session(write=True) as session:
+                documents = [session.get(Document, key) for key in revisions]
+                if any(doc is None or doc.status in BUSY or
+                       doc.revision != revisions[doc.id] for doc in documents):
+                    raise ConflictError('Documento alterado, excluído ou em processamento. Atualize a seleção.')
+                for doc in documents:
+                    source = self.files / f'{doc.id}.pdf'
+                    staged = self.files / f'{doc.id}.{uuid.uuid4().hex}.deleted'
+                    if source.exists():
+                        source.replace(staged)
+                        moved.append((source, staged))
+                    session.delete(doc)
+        except Exception:
+            for source, staged in reversed(moved):
+                staged.replace(source)
+            raise
+        # O cadastro já foi removido. Uma falha de limpeza não deve ser
+        # apresentada como falha da transação nem restaurar PDFs sem cadastro.
+        for _, staged in moved:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                logging.getLogger(__name__).exception('Falha ao limpar PDF excluído: %s', staged)
+        return len(revisions)
 
     def queue(self, document_id):
         with self.db.session(write=True) as session:

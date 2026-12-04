@@ -101,6 +101,12 @@ do acervo usam SQLAlchemy; a cópia consistente do banco usa a API de backup SQL
    tipo e credor; ausências de CPF/CNPJ e data permanecem visíveis para revisão.
 7. Pesquise por credor, CPF/CNPJ com ou sem pontuação, prefeitura, número, objeto ou
    nome do arquivo. Filtre por situação e período da data principal.
+8. Use a lixeira de uma linha para excluir um documento, ou marque várias linhas
+   e clique em **Excluir selecionados**. A confirmação lista os arquivos e remove
+   PDFs e cadastros. Documentos na fila ou em extração precisam terminar antes da
+   exclusão. Se algum cadastro mudar após a confirmação ser aberta, o lote inteiro
+   é preservado para você conferir novamente. Ao mudar filtros, somente as
+   seleções que continuam nos resultados são mantidas.
 
 Dados presentes apenas após a página 2 precisam ser preenchidos na revisão.
 A extração registra as páginas analisadas e um aviso de análise limitada.
@@ -187,8 +193,8 @@ O `.env` é carregado pelo Compose; na execução direta, use variáveis de ambi
 - A extração real depende de uma chave válida e precisa ser avaliada com amostras
   representativas. JSON válido não garante informação correta.
 - Evidências citadas são sugestões da IA e exigem conferência humana.
-- Não há OCR local, classificação de anexos em registros separados, exclusão de
-  documentos, usuários/permissões ou importação automática de pastas.
+- Não há OCR local, classificação de anexos em registros separados,
+  usuários/permissões ou importação automática de pastas.
 - PDFs acima de 12 MB precisam ser reduzidos ou divididos antes da importação.
 - Datas e valores são validados; CPF/CNPJ é conferido quanto à quantidade de
   dígitos, sem consulta cadastral externa.

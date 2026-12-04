@@ -111,12 +111,14 @@ def index():
                 {'name': 'status', 'label': 'SITUAÇÃO', 'field': 'status_label', 'align': 'left', 'sortable': True},
                 {'name': 'actions', 'label': '', 'field': 'id', 'align': 'right'},
             ]
-            table = ui.table(columns=columns, rows=[], row_key='id', pagination=12).classes('document-table w-full').props('flat wrap-cells')
+            table = ui.table(columns=columns, rows=[], row_key='id', pagination=12, selection='multiple').classes('document-table w-full').props('flat wrap-cells')
+            ui.button('Excluir selecionados', icon='delete',
+                      on_click=lambda: confirm_delete([row['id'] for row in table.selected])).props('outline color=negative').bind_enabled_from(table, 'selected', backward=bool)
             table.add_slot('body-cell-documento', '''<q-td :props="props"><div class="doc-title">{{ props.row.documento }}</div><div class="cell-note filename">{{ props.row.filename }}</div></q-td>''')
             table.add_slot('body-cell-credor', '''<q-td :props="props"><div class="creditor">{{ props.row.credor }}</div><div class="cell-note">{{ props.row.cnpj_cpf }}</div></q-td>''')
             table.add_slot('body-cell-data', '''<q-td :props="props"><div>{{ props.row.data_label }}</div><div class="cell-note">{{ props.row.tipo_data }}</div></q-td>''')
             table.add_slot('body-cell-status', '''<q-td :props="props"><span :class="'status-pill status-' + props.row.status">{{ props.row.status_label }}</span></q-td>''')
-            table.add_slot('body-cell-actions', '''<q-td :props="props"><q-btn flat round dense icon="edit_note" color="primary" @click="$parent.$emit('review', props.row.id)"><q-tooltip>Conferir documento</q-tooltip></q-btn><q-btn flat round dense icon="download" color="grey-7" @click="$parent.$emit('download', props.row.id)"><q-tooltip>Baixar PDF</q-tooltip></q-btn></q-td>''')
+            table.add_slot('body-cell-actions', '''<q-td :props="props"><q-btn flat round dense icon="edit_note" color="primary" @click="$parent.$emit('review', props.row.id)"><q-tooltip>Conferir documento</q-tooltip></q-btn><q-btn flat round dense icon="download" color="grey-7" @click="$parent.$emit('download', props.row.id)"><q-tooltip>Baixar PDF</q-tooltip></q-btn><q-btn flat round dense icon="delete" color="negative" :disable="['na_fila', 'extraindo'].includes(props.row.status)" @click="$parent.$emit('delete-document', props.row.id)"><q-tooltip>Excluir documento</q-tooltip></q-btn></q-td>''')
             with ui.column().classes('empty-state') as empty:
                 ui.icon('folder_open', size='52px').classes('text-primary')
                 empty_title = ui.label('Seu acervo começa aqui.').classes('text-xl font-semibold')
@@ -142,15 +144,56 @@ def index():
                          'data_label': display_date(f['data_documento']), 'tipo_data': f['tipo_data'] or '',
                          'status_label': STATUS[doc['status']]})
         # Apenas metadados necessários à tabela são enviados ao navegador.
-        keys = {'id','documento','filename','credor','cnpj_cpf','prefeitura','data_iso','data_label','tipo_data','status','status_label'}
+        keys = {'id','documento','filename','credor','cnpj_cpf','prefeitura','data_iso','data_label','tipo_data','status','status_label','revision'}
         new_rows = [{k: v for k, v in row.items() if k in keys} for row in rows]
         if table.rows != new_rows:
+            selected_ids = {row['id'] for row in table.selected}
+            table.selected = [row for row in new_rows if row['id'] in selected_ids]
             table.rows = new_rows
             table.update()
         empty.set_visibility(not docs)
         table.set_visibility(bool(docs))
         empty_title.set_text('Nenhum resultado encontrado.' if all_docs else 'Seu acervo começa aqui.')
         empty_description.set_text('Tente outro termo ou limpe os filtros.' if all_docs else 'Importe seus PDFs para organizar contratos, aditivos e pagamentos.')
+
+    def confirm_delete(document_ids):
+        if not document_ids:
+            return
+        try:
+            documents = [store.get(key) for key in dict.fromkeys(document_ids)]
+            if any(doc['status'] in BUSY for doc in documents):
+                raise ValueError('Aguarde a extração dos documentos selecionados antes de excluir.')
+        except ValueError as exc:
+            ui.notify(str(exc), type='warning')
+            refresh()
+            return
+        revisions = {doc['id']: doc['revision'] for doc in documents}
+        with ui.dialog() as dialog, ui.card().classes('w-full max-w-xl p-7'):
+            ui.label(f'Excluir {len(documents)} documento(s)?').classes('text-xl font-semibold')
+            ui.label('Os PDFs e seus dados serão excluídos do acervo. Esta ação não pode ser desfeita.')
+            with ui.column().classes('max-h-64 overflow-auto w-full'):
+                for doc in documents:
+                    ui.label(doc['filename']).classes('break-all')
+
+            async def delete():
+                confirm.disable()
+                try:
+                    count = await run.io_bound(store.delete_many, revisions)
+                    table.selected = []
+                    ui.notify(f'{count} documento(s) excluído(s).', type='positive')
+                except ValueError as exc:
+                    ui.notify(str(exc), type='warning')
+                except Exception:
+                    ui.notify('Não foi possível concluir a exclusão. Confira o armazenamento e tente novamente.', type='negative')
+                finally:
+                    dialog.close()
+                    refresh()
+
+            with ui.row().classes('w-full justify-end'):
+                ui.button('Cancelar', on_click=dialog.close).props('flat')
+                confirm = ui.button('Excluir definitivamente', icon='delete', on_click=delete).props('color=negative')
+        dialog.on('hide', lambda: dialog.delete())
+        dialog.open()
 
     def clear_filters():
         search.set_value('')
@@ -283,6 +326,7 @@ def index():
 
     table.on('review', lambda e: review(e.args))
     table.on('download', download_document)
+    table.on('delete-document', lambda e: confirm_delete([e.args]))
     refresh()
     ui.timer(3, refresh)
 
