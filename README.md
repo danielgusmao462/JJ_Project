@@ -56,7 +56,11 @@ mas a interface não exibe nomes de fornecedores ou modelos.
 
 Custos, cotas e tratamento dos dados dependem do serviço e da conta escolhidos.
 A aplicação não controla o faturamento. Falhas de cota ficam disponíveis para
-nova tentativa manual, sem repetição automática ilimitada.
+nova tentativa manual após esgotar até três retries automáticos (quatro chamadas
+no total, contando a inicial). O SDK repete falhas de conexão, timeouts e respostas
+408, 409, 429 e 5xx, conforme sua política de retry e os cabeçalhos do provedor.
+Há espera entre tentativas, usando `Retry-After` quando aceito pelo SDK ou espera
+progressiva. Erros permanentes, como chave inválida, normalmente não são repetidos.
 
 O agente é criado para cada documento, com instruções de extração e
 `output_schema=DocumentExtraction`. Os modelos Pydantic estão em `schemas.py`:

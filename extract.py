@@ -165,7 +165,7 @@ def create_agent(api_key, model, response_format, http_client=None):
     return Agent(
         name='Extrator de documentos municipais',
         model=DocumentOpenRouter(id=model, api_key=api_key, http_client=http_client,
-                                 max_retries=0, timeout=180),
+                                 max_retries=3, timeout=180),
         instructions=PROMPT + '\nEsquema JSON obrigatório:\n' + json.dumps(DocumentExtraction.model_json_schema(), ensure_ascii=False),
         output_schema=DocumentExtraction,
         use_json_mode=response_format == 'json_object',

@@ -250,6 +250,7 @@ class ExtractionTests(unittest.TestCase):
         with self.assertRaisesRegex(ExtractionError, 'Cota') as caught:
             extract_pdf(pdf_bytes(), 'fake-secret', 'model-a')
         self.assertNotIn('fake-secret', str(caught.exception))
+        self.assertEqual(urlopen.call_count, 4)
 
     @patch('httpx.HTTPTransport.handle_request')
     def test_reject_incomplete_or_missing_result(self, urlopen):
@@ -266,9 +267,31 @@ class ExtractionTests(unittest.TestCase):
         self.assertEqual(transport.call_count, 1)
 
     @patch('httpx.HTTPTransport.handle_request')
-    def test_network_failure_is_actionable_and_not_retried(self, transport):
+    def test_network_failure_is_actionable_after_three_retries(self, transport):
         transport.side_effect = httpx.ConnectError('connection failed')
         with self.assertRaisesRegex(ExtractionError, 'conexão'):
+            extract_pdf(pdf_bytes(), 'secret', 'model')
+        self.assertEqual(transport.call_count, 4)
+
+    @patch('openai._base_client.time.sleep')
+    @patch('httpx.HTTPTransport.handle_request')
+    def test_rate_limit_recovers_on_last_retry(self, transport, sleep):
+        transport.side_effect = [
+            httpx.Response(429, headers={'Retry-After': '1'},
+                           json={'error': {'message': 'Temporariamente indisponível'}})
+            for _ in range(3)
+        ] + [httpx.Response(200, json=model_response())]
+        result = extract_pdf(pdf_bytes(), 'secret', 'model')
+        self.assertEqual(result['campos']['credor'], 'EMPRESA EXEMPLO')
+        self.assertEqual(transport.call_count, 4)
+        self.assertEqual(sleep.call_count, 3)
+        for call in sleep.call_args_list:
+            self.assertEqual(call.args, (1.0,))
+
+    @patch('httpx.HTTPTransport.handle_request')
+    def test_invalid_api_key_is_not_retried(self, transport):
+        transport.return_value = httpx.Response(401, json={'error': {'message': 'Invalid key'}})
+        with self.assertRaisesRegex(ExtractionError, 'Chave'):
             extract_pdf(pdf_bytes(), 'secret', 'model')
         self.assertEqual(transport.call_count, 1)
 
