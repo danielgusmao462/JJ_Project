@@ -91,5 +91,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Diagnosticar acesso ao arquivo de configuração
+        run: |
+          whoami
+          printf 'Caminho recebido: <%q>\n' "$DEPLOY_ENV_FILE"
+          if [[ -f "$DEPLOY_ENV_FILE" ]]; then
+            echo "Arquivo existe."
+          else
+            echo "Arquivo não encontrado."
+          fi
+          if [[ -r "$DEPLOY_ENV_FILE" ]]; then
+            echo "Arquivo legível."
+          else
+            echo "Arquivo sem acesso de leitura."
+          fi
       - name: Baixar camadas e atualizar aplicação
         run: bash scripts/deploy-local.sh
