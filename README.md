@@ -102,7 +102,7 @@ do acervo usam SQLAlchemy; a cópia consistente do banco usa a API de backup SQL
 7. Pesquise por credor, CPF/CNPJ com ou sem pontuação, prefeitura, número, objeto ou
    nome do arquivo. Filtre por situação e período da data principal.
 8. Use a lixeira de uma linha para excluir um documento, ou marque várias linhas
-   e clique em **Excluir selecionados**. A confirmação lista os arquivos e remove
+   e clique em **Excluir** na barra de seleção. A confirmação lista os arquivos e remove
    PDFs e cadastros. Documentos na fila ou em extração precisam terminar antes da
    exclusão. Se algum cadastro mudar após a confirmação ser aberta, o lote inteiro
    é preservado para você conferir novamente. Ao mudar filtros, somente as
