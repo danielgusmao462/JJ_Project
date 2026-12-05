@@ -159,30 +159,32 @@ não conseguem sobrescrever silenciosamente versões diferentes do mesmo cadastr
 ## Importar uma pasta inteira (inclusive subpastas)
 
 Com o sistema atualizado e aberto (`docker compose up --build -d`) e a IA
-configurada no `.env`, execute no computador que contém os PDFs. O script precisa
-somente de Python 3, sem instalar as dependências do projeto no computador:
+configurada no `.env`, execute os comandos no terminal do WSL, na pasta do
+projeto. O script precisa somente de Python 3, sem instalar as dependências
+da aplicação no WSL:
 
 ```bash
-python scripts/importar_pdfs.py "/caminho/para/documentos"
+python3 scripts/importar_pdfs.py "/caminho/para/documentos"
 ```
 
-No Windows, pelo PowerShell, na pasta do projeto:
+Para PDFs em uma unidade do Windows, use o caminho montado no WSL
+(por exemplo, a unidade C: fica em `/mnt/c`):
 
-```powershell
-py scripts/importar_pdfs.py "C:\Documentos do cliente"
+```bash
+python3 scripts/importar_pdfs.py "/mnt/c/Documentos do cliente"
 ```
 
 Para conferir quais arquivos serão encontrados antes de enviar:
 
 ```bash
-python scripts/importar_pdfs.py "/caminho/para/documentos" --simular
+python3 scripts/importar_pdfs.py "/caminho/para/documentos" --simular
 ```
 
 A busca inclui `.pdf` e `.PDF` em todas as subpastas, ignora links simbólicos e
 não move nem altera os originais. Escolha a pasta que contém o acervo de origem,
 evite usar a pasta de dados internos do sistema como origem.
 Se usar outra porta, acrescente `--url http://127.0.0.1:PORTA`.
-O script roda no computador do cliente e acessa a aplicação local; não é necessário
+O script roda no WSL do cliente e acessa a aplicação local; não é necessário
 montar a pasta de origem no Docker nem expor o sistema na rede.
 
 Cada PDF novo é salvo no acervo e enviado à mesma fila sequencial da interface.
