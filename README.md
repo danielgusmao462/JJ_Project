@@ -156,6 +156,52 @@ Para evitar perda de correções, uma nova extração não sobrescreve documento
 extraídos ou editados. Falhas de extração podem ser tentadas novamente. Duas abas
 não conseguem sobrescrever silenciosamente versões diferentes do mesmo cadastro.
 
+## Importar uma pasta inteira (inclusive subpastas)
+
+Com o sistema atualizado e aberto (`docker compose up --build -d`) e a IA
+configurada no `.env`, execute no computador que contém os PDFs. O script precisa
+somente de Python 3, sem instalar as dependências do projeto no computador:
+
+```bash
+python scripts/importar_pdfs.py "/caminho/para/documentos"
+```
+
+No Windows, pelo PowerShell, na pasta do projeto:
+
+```powershell
+py scripts/importar_pdfs.py "C:\Documentos do cliente"
+```
+
+Para conferir quais arquivos serão encontrados antes de enviar:
+
+```bash
+python scripts/importar_pdfs.py "/caminho/para/documentos" --simular
+```
+
+A busca inclui `.pdf` e `.PDF` em todas as subpastas, ignora links simbólicos e
+não move nem altera os originais. Escolha a pasta que contém o acervo de origem,
+evite usar a pasta de dados internos do sistema como origem.
+Se usar outra porta, acrescente `--url http://127.0.0.1:PORTA`.
+O script roda no computador do cliente e acessa a aplicação local; não é necessário
+montar a pasta de origem no Docker nem expor o sistema na rede.
+
+Cada PDF novo é salvo no acervo e enviado à mesma fila sequencial da interface.
+As duas primeiras páginas são enviadas à IA configurada. Duplicados por conteúdo
+são ignorados, inclusive quando têm nomes diferentes. Os limites de 12 MB,
+1000 páginas e ausência de senha continuam valendo. Sem configuração de IA,
+os envios são recusados antes de salvar os documentos.
+
+O terminal informa cada resultado e um resumo; erros de arquivo ou acesso não
+interrompem o restante do lote. O código de saída é 1 se houver erros, ou 0 no
+sucesso. `ENFILEIRADO` confirma a inclusão, não a conclusão da análise: acompanhe
+o resultado na interface e mantenha o sistema em execução até terminar a fila.
+O script pode terminar enquanto a aplicação continua processando.
+
+Você pode executar novamente após uma interrupção: PDFs já cadastrados não são
+reenviados à IA. Se um envio exceder o tempo limite, ele pode ter sido recebido;
+a repetição será reconhecida pelo conteúdo. Falhas de extração ou documentos
+interrompidos por reinício da aplicação precisam de nova tentativa pela interface.
+
 ## Dados e privacidade
 
 O volume Docker `documents` armazena `documents.sqlite3` e `pdfs/`. O volume
@@ -232,7 +278,7 @@ O `.env` é carregado pelo Compose; na execução direta, use variáveis de ambi
   representativas. JSON válido não garante informação correta.
 - Evidências citadas são sugestões da IA e exigem conferência humana.
 - Não há OCR local, classificação de anexos em registros separados,
-  usuários/permissões ou importação automática de pastas.
+  usuários/permissões ou monitoramento automático de pastas.
 - PDFs acima de 12 MB precisam ser reduzidos ou divididos antes da importação.
 - Datas e valores são validados; CPF/CNPJ é conferido quanto à quantidade de
   dígitos, sem consulta cadastral externa.

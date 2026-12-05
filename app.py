@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from nicegui import app, events, run, ui
 
 from extract import DATE_FIELDS, FIELDS
+from import_api import register_import_api
 from service import ExtractionQueue
 from storage import BUSY, MAX_PDF_BYTES, STATUS, Store
 
@@ -18,6 +19,9 @@ queue = ExtractionQueue(
     input_mode=os.getenv('LLM_INPUT_MODE', 'pdf'),
     response_format=os.getenv('LLM_RESPONSE_FORMAT', 'json_schema'),
 )
+register_import_api(app, queue)
+
+
 def shutdown():
     queue.close()
     store.close()
